@@ -8,17 +8,17 @@ on:
 
 jobs:
   build-and-simulate:
-    name: RTL Lint & Simulation
+    name: Open-Source RTL Simulation & Analysis
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Simulation Tools
+      - name: Install Open-Source Simulation Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y iverilog python3 python3-pip
+          sudo apt-get install -y iverilog make python3 python3-pip
 
       - name: Set up Python Environment
         uses: actions/setup-python@v5
@@ -30,38 +30,58 @@ jobs:
           python -m pip install --upgrade pip
           pip install numpy matplotlib scipy
 
-      - name: Compile DFE Core Pipeline
+      - name: Run Unit Simulations & Plots (CIC, Notch, Resampler)
         working-directory: ./Design
+        env:
+          MPLBACKEND: Agg
         run: |
-          echo "Compiling DFE Core RTL with Icarus Verilog..."
-          iverilog -g2012 -Wall -o dfe_core.vvp \
-            rtl/dfe_top.sv \
-            rtl/polyphase_resampler.sv \
-            rtl/polyphase_filter.sv \
-            rtl/notch_filter.sv \
-            rtl/cic_filter.sv \
-            sim/tb_dfe_top.sv
-          echo "DFE Core compiled successfully!"
+          set -euo pipefail
+          make COPY_FILES
 
-      - name: Compile DE10-Standard Hardware Top Level
-        working-directory: ./Design
-        run: |
-          echo "Compiling DE10 Hardware Integration RTL..."
-          iverilog -g2012 -o de10_top.vvp \
-            rtl/de10_top.sv \
-            rtl/dfe_stimulus_dds.sv \
-            rtl/dfe_top.sv \
-            rtl/polyphase_resampler.sv \
-            rtl/polyphase_filter.sv \
-            rtl/notch_filter.sv \
-            rtl/cic_filter.sv \
-            sim/tb_de10_top.sv
-          echo "DE10-Standard Top-Level compiled successfully!"
+          echo "=== 1. CIC Filter ==="
+          iverilog -g2012 -Wall -o cic.vvp cic_filter.sv tb_cic_filter.sv
+          vvp cic.vvp | tee cic_sim.log
+          ! grep -q "ERROR:" cic_sim.log
+          python3 plot_cic.py
+          test -s cic_analysis.png
 
-      - name: Verify Python Analysis Scripts
+          echo "=== 2. Notch Filter ==="
+          iverilog -g2012 -Wall -o notch.vvp notch_filter.sv tb_notch_filter.sv
+          vvp notch.vvp | tee notch_sim.log
+          ! grep -q "ERROR:" notch_sim.log
+          python3 plot_notch_io.py
+          test -s notch_time_domain.png
+          test -s notch_freq_domain.png
+
+          echo "=== 3. Rational Polyphase Resampler ==="
+          iverilog -g2012 -Wall -o resamp.vvp polyphase_resampler.sv polyphase_filter.sv tb_rational_resampler.sv
+          vvp resamp.vvp | tee resamp_sim.log
+          ! grep -q "ERROR:" resamp_sim.log
+          python3 plot_resampler.py
+
+      - name: Run Full DFE Core Simulation & Analysis
+        working-directory: ./Design
+        env:
+          MPLBACKEND: Agg
+        run: |
+          set -euo pipefail
+          make plot_dfe | tee dfe_sim.log
+          ! grep -q "ERROR:" dfe_sim.log
+          test -s dfe_analysis.png
+
+      - name: Run DE10-Standard Top-Level Simulation & Analysis
+        working-directory: ./Design
+        env:
+          MPLBACKEND: Agg
+        run: |
+          set -euo pipefail
+          make plot_de10 | tee de10_sim.log
+          ! grep -q "ERROR:" de10_sim.log
+          grep -q "ALL DFE MODES TESTED AND VERIFIED SUCCESSFULLY!" de10_sim.log
+          test -s de10_top_analysis.png
+
+      - name: Verify Interactive Waveform Viewer Syntax
         working-directory: ./Design
         run: |
-          python3 -m py_compile python_scripts/plot_dfe.py
-          python3 -m py_compile python_scripts/plot_de10_top.py
           python3 -m py_compile python_scripts/plot_interactive_waves.py
-          echo "All Python verification scripts syntax-checked cleanly!"
+          make clean
