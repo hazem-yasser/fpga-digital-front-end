@@ -95,9 +95,6 @@ python3 Design/python_scripts/plot_interactive_waves.py FPGA_ILA/stp3_auto_signa
 ├── .github/
 │   └── workflows/
 │       └── ci.yml               # Automated RTL linting & simulation CI pipeline
-├── .agents/
-│   └── skills/
-│       └── de10-quartus-workflow/ # Antigravity skill for headless EDA & Signal Tap
 ├── demo/                        # Hardware demo video recordings and board photos
 │   └── README.md
 ├── Design/

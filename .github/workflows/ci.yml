@@ -40,7 +40,7 @@ jobs:
             rtl/polyphase_filter.sv \
             rtl/notch_filter.sv \
             rtl/cic_filter.sv \
-            sim/tb_de10_top.sv
+            sim/tb_dfe_top.sv
           echo "DFE Core compiled successfully!"
 
       - name: Compile DE10-Standard Hardware Top Level
