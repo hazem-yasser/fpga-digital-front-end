@@ -39,16 +39,16 @@ module dfe_top #(
     end
 
     // =========================================================================
-    // Interconnect Signals
+    // Interconnect Signals (Marked keep for Signal Tap / ILA visibility)
     // =========================================================================
-    logic signed [DATA_WIDTH-1:0] w_resamp_data;
-    logic                         w_resamp_valid;
-    logic signed [DATA_WIDTH-1:0] w_notch_data;
-    logic                         w_notch_valid;
+    (* keep = "true" *) logic signed [DATA_WIDTH-1:0] w_resamp_data;
+    (* keep = "true" *) logic                         w_resamp_valid;
+    (* keep = "true" *) logic signed [DATA_WIDTH-1:0] w_notch_data;
+    (* keep = "true" *) logic                         w_notch_valid;
     
     // Internal Output Signals
-    logic signed [DATA_WIDTH-1:0] w_final_data;
-    logic                         w_final_valid;
+    (* keep = "true" *) logic signed [DATA_WIDTH-1:0] w_final_data;
+    (* keep = "true" *) logic                         w_final_valid;
 
     // =========================================================================
     // Stage 1: Polyphase Resampler

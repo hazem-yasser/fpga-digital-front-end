@@ -99,7 +99,7 @@ module cic_filter #(
     logic signed [INTERNAL_WIDTH-1:0] scaled_data;
     // Helper wire for slicing to avoid Icarus "constant select" errors
     logic signed [DATA_WIDTH-1:0]     scaled_sliced;
-    int shift_amount;
+    logic [4:0] shift_amount;
 
     always_comb begin
         case (rate_i)

@@ -17,20 +17,19 @@ module polyphase_resampler (
     
     // Stage 1: Upsampler (Interpolate by 2)
     localparam int L_FACTOR = 2;
-    localparam int L_TAPS_TOTAL = 226;// can. be 128 or 226 to match proposed filter in golden model
-    // localparam int L_TAPS_TOTAL = 128;
+    localparam int L_TAPS_TOTAL = 128; // Changed from 226
     localparam int L_TAPS_PER_PHASE = L_TAPS_TOTAL / L_FACTOR; // 64
 
     // Stage 2: Downsampler (Decimate by 3)
     localparam int M_FACTOR = 3;
     localparam int M_TAPS_TOTAL = 3;
-    localparam int M_TAPS_PER_PHASE = M_TAPS_TOTAL / M_FACTOR; // 5
+    localparam int M_TAPS_PER_PHASE = M_TAPS_TOTAL / M_FACTOR; // 1 tap per phase (pass-through architecture)
 
     // =========================================================================
-    // Interconnect Signals
+    // Interconnect Signals (Marked keep for Signal Tap / ILA visibility)
     // =========================================================================
-    logic signed [DATA_WIDTH-1:0] s1_data;
-    logic                         s1_valid;
+    (* keep = "true" *) logic signed [DATA_WIDTH-1:0] s1_data;  // 18 MSPS upsampled data
+    (* keep = "true" *) logic                         s1_valid; // 18 MSPS upsampled strobe
 
     // =========================================================================
     // 1. Upsampler (x2)
@@ -38,8 +37,7 @@ module polyphase_resampler (
     //    Uses 128 Coeffs (64 taps per phase)
     // =========================================================================
     polyphase_filter #(
-        // .COEFF_FILE     ("interp_l2_128.mem"),// use for smaller filter and less sharp response
-        .COEFF_FILE     ("interp_l2_226.mem"),
+        .COEFF_FILE     ("interp_l2_128.mem"), // Changed from interp_l2_226.mem
         .DATA_WIDTH     (DATA_WIDTH),
         .COEFF_WIDTH    (COEFF_WIDTH),
         .PHASES         (L_FACTOR),        // 2
@@ -57,14 +55,14 @@ module polyphase_resampler (
     // =========================================================================
     // 2. Downsampler (/3)
     //    Input: 18 MHz -> Output: 6 MHz
-    //    Uses 15 Coeffs (5 taps per phase), Full Pass
+    //    Uses 3 Coeffs (1 tap per phase), Full Pass
     // =========================================================================
     polyphase_filter #(
         .COEFF_FILE     ("decim_m3_pass.mem"),
         .DATA_WIDTH     (DATA_WIDTH),
         .COEFF_WIDTH    (COEFF_WIDTH),
         .PHASES         (M_FACTOR),        // 3
-        .TAPS_PER_PHASE (M_TAPS_PER_PHASE),// 5
+        .TAPS_PER_PHASE (M_TAPS_PER_PHASE),// 1
         .IS_DECIMATION  (1)                // Decimation
     ) u_downsampler (
         .clk        (clk),

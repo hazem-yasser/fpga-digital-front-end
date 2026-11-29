@@ -1,0 +1,67 @@
+name: DFE CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-simulate:
+    name: RTL Lint & Simulation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Simulation Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog python3 python3-pip
+
+      - name: Set up Python Environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy matplotlib scipy
+
+      - name: Compile DFE Core Pipeline
+        working-directory: ./Design
+        run: |
+          echo "Compiling DFE Core RTL with Icarus Verilog..."
+          iverilog -g2012 -Wall -o dfe_core.vvp \
+            rtl/dfe_top.sv \
+            rtl/polyphase_resampler.sv \
+            rtl/polyphase_filter.sv \
+            rtl/notch_filter.sv \
+            rtl/cic_filter.sv \
+            sim/tb_de10_top.sv
+          echo "DFE Core compiled successfully!"
+
+      - name: Compile DE10-Standard Hardware Top Level
+        working-directory: ./Design
+        run: |
+          echo "Compiling DE10 Hardware Integration RTL..."
+          iverilog -g2012 -o de10_top.vvp \
+            rtl/de10_top.sv \
+            rtl/dfe_stimulus_dds.sv \
+            rtl/dfe_top.sv \
+            rtl/polyphase_resampler.sv \
+            rtl/polyphase_filter.sv \
+            rtl/notch_filter.sv \
+            rtl/cic_filter.sv \
+            sim/tb_de10_top.sv
+          echo "DE10-Standard Top-Level compiled successfully!"
+
+      - name: Verify Python Analysis Scripts
+        working-directory: ./Design
+        run: |
+          python3 -m py_compile python_scripts/plot_dfe.py
+          python3 -m py_compile python_scripts/plot_de10_top.py
+          python3 -m py_compile python_scripts/plot_interactive_waves.py
+          echo "All Python verification scripts syntax-checked cleanly!"

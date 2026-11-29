@@ -70,8 +70,14 @@ module notch_filter #(
                 // State 1: Calculate Feedback -> Update States (s1, s2)
                 // -------------------------------------------------------------
                 ST_UPDATE_STATE: begin
-                    // 1. Output the result calculated in previous cycle
-                    data_o  <= y_reg[29:14]; // Scale Q2.29 -> Q1.15
+                    // 1. Output the result calculated in previous cycle with signed saturation
+                    if (y_reg > 32'sh1FFFFFFF)
+                        data_o <= 16'sh7FFF;
+                    else if (y_reg < -32'sh20000000)
+                        data_o <= -16'sh8000;
+                    else
+                        data_o <= y_reg[29:14]; // Scale Q2.29 -> Q1.15
+
                     valid_o <= 1;            // Signal valid output
 
                     // 2. Calculate Feedback Terms (Using registered y_reg)
