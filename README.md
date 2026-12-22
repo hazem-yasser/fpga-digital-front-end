@@ -1,174 +1,121 @@
-# FPGA Digital Front-End (DFE) with In-System Hardware Verification
+# Digital front end on FPGA
 
-[![RTL Lint & Simulation](https://github.com/hazem-yasser/FPGA-ILA/actions/workflows/ci.yml/badge.svg)](https://github.com/hazem-yasser/FPGA-ILA/actions/workflows/ci.yml)
-![Language](https://img.shields.io/badge/Language-SystemVerilog%20%7C%20Python-blue)
-![FPGA Targets](https://img.shields.io/badge/FPGA-Intel%20Cyclone%20V%20%7C%20Xilinx%20Zynq--7000-orange)
-![Toolchains](https://img.shields.io/badge/EDA-Quartus%20Prime%20%7C%20Vivado-green)
-![Debug Cores](https://img.shields.io/badge/On--Chip%20Debug-Signal%20Tap%20II%20%7C%20ILA%20%7C%20VIO-purple)
+[![CI](https://github.com/hazem-yasser/fpga-digital-front-end/actions/workflows/ci.yml/badge.svg)](https://github.com/hazem-yasser/fpga-digital-front-end/actions/workflows/ci.yml)
 
-A high-performance, multi-rate **Digital Front-End (DFE)** signal processing engine designed for software-defined radio and communication receivers. Implemented in **SystemVerilog** and verified on both **Intel Cyclone V SoC** (Terasic DE10-Standard) and **AMD Xilinx Zynq-7000** (ZedBoard), featuring on-chip hardware debugging with **Intel Signal Tap II** and **Xilinx ILA/VIO**, complete with automated CI/CD and interactive FFT waveform analysis.
+A receiver front end in SystemVerilog. It takes 16-bit samples at 9 MSPS, converts them to 6 MSPS, removes a 2.4 MHz interferer and decimates by up to 16. It runs on two boards, a Terasic DE10-Standard (Intel Cyclone V) and a Digilent ZedBoard (AMD Zynq-7000), and was observed live on both with on-chip logic analyzers.
 
----
+**ZedBoard, Vivado ILA** ([full recording](media/zedboard_ila.mp4), 1:04)
 
-## Architecture Overview
+![Vivado ILA capture of every filter stage on the ZedBoard](media/zedboard_ila.gif)
 
-The DFE receiver chain processes high-speed digital signals through four tightly coupled, multi-rate processing stages:
+**DE10-Standard, Quartus Signal Tap** ([full recording](media/de10_signaltap.mp4), 1:38)
 
-```
-                  +-------------------------------------------------------------------------+
-                  |                      DFE Core Signal Processing Chain                   |
-                  |                                                                         |
-+-------------+   |   +---------------------+    +-----------------+    +---------------+   |   +-------------+
-| Dual-Tone   |   |   | Polyphase Resampler |    | IIR Notch Filter|    | 4th-Order CIC |   |   | Demod /     |
-| DDS Stimulus|==>|==>| Interpolate: L=2    |===>| 2nd-Order IIR   |===>| Decimation    |==>|==>| Downstream  |
-| Generator   |   |   | Decimate:    M=3    |    | Notch Rejection |    | Filter R=2..16|   |   | Processing  |
-+-------------+   |   +---------------------+    +-----------------+    +---------------+   |   +-------------+
-  f1 = 1.0 MHz    |    Sampling Rate Shift:         Jammer Cutoff:         Channel Decim:   |
-  f2 = 2.5 MHz    |    fs -> (2/3) * fs            -40 dB Attenuation      Bandwidth Select |
- (Jammer/Signal)  +-------------------------------------------------------------------------+
-                                         │                    │                 │
-                                         ▼                    ▼                 ▼
-                          ===================================================================
-                                  On-Chip Logic Analyzer (Signal Tap II / Vivado ILA)
-                          ===================================================================
-                                         │
-                                         ▼ (JTAG Table Export / .txt)
-                          +--------------------------------------------------+
-                          | Python Interactive Waveform Viewer & FFT Spectrum |
-                          +--------------------------------------------------+
+![Signal Tap capture of every filter stage on the DE10-Standard](media/de10_signaltap.gif)
+
+## Signal chain
+
+```mermaid
+flowchart LR
+    DDS["Test tone generator<br/>on chip"] -- "9 MSPS" --> UP["Polyphase filter<br/>×2, 128 taps"]
+    UP -- "18 MSPS" --> DOWN["Keep 1 in 3"]
+    DOWN -- "6 MSPS" --> NOTCH["IIR notch<br/>2.4 MHz"]
+    NOTCH -- "6 MSPS" --> CIC["CIC decimator<br/>5 stages, ÷1 to ÷16"]
+    CIC -- "6 MSPS to 375 kSPS" --> OUT["Output"]
 ```
 
-### 1. Dual-Tone DDS Stimulus Engine (`dfe_stimulus_dds.sv`)
-- Generates a composite hardware test signal consisting of a **Signal of Interest** ($f_1 = 1.0\text{ MHz}$) combined with a high-amplitude **Out-of-Band Jammer Tone** ($f_2 = 2.5\text{ MHz}$).
-- 32-bit phase accumulator with quarter-wave sinusoidal look-up table (LUT) and 16-bit fixed-point precision (Q1.15).
-
-### 2. Polyphase Rational Resampler (`polyphase_resampler.sv`)
-- Implements arbitrary rate conversion by a factor of $\frac{L}{M} = \frac{2}{3}$.
-- Interpolates by $L=2$ and decimates by $M=3$ through a 24-tap polyphase anti-aliasing filter bank.
-- Employs coefficient memory sharing and symmetric folding to minimize DSP multiplier utilization.
-
-### 3. 2nd-Order IIR Notch Filter (`notch_filter.sv`)
-- Direct Form II Transposed architecture placing transmission zeros directly onto the unit circle at the interference frequency ($f_2 = 2.5\text{ MHz}$).
-- Achieves $>40\text{ dB}$ notch rejection depth with minimal passband phase distortion.
-
-### 4. 4th-Order CIC Decimation Filter (`cic_filter.sv`)
-- Multi-rate Cascaded Integrator-Comb decimation filter supporting runtime-selectable decimation factors ($R \in [2, 16]$).
-- Implements Hogenauer bit-growth pruning across 4 integrator and 4 differentiator stages without requiring multipliers.
-
----
-
-## On-Chip In-System Debugging (Signal Tap II & Vivado ILA)
-
-Real-world hardware verification frequently suffers from **clock observability limitations**: an on-chip logic analyzer cannot sample a clock signal using that exact same clock without causing setup/hold violations ($T_{su} = T_h = 0$) or flatlined captures.
-
-This project implements a **Dual-Probe Clock Observability Architecture** in [`de10_top.sv`](Design/rtl/de10_top.sv):
-
-1. **Oversampling Probe (`clk_5m_probe`)**:
-   - Monitored clock is sampled using the dedicated 50 MHz board oscillator (`PIN_AF14`).
-   - Yields a $10\times$ oversampled digital square wave (5 samples HIGH, 5 samples LOW) in the Signal Tap window.
-2. **Activity Toggle Probe (`clk_toggle_probe`)**:
-   - Alternates logic state (`0, 1, 0, 1`) on every active edge of the target clock domain to prove clock vitality without requiring faster sampling.
-3. **Synthesis Preservation Attributes**:
-   - Marked with `(* keep = 1, preserve = 1 *)` and anchored to physical board LEDs (`LEDR[7:6]`) to prevent Quartus/Vivado synthesis pruning.
-
----
-
-## Interactive Python Waveform & FFT Viewer
-
-A custom interactive analysis tool is included in [`Design/python_scripts/plot_interactive_waves.py`](Design/python_scripts/plot_interactive_waves.py):
-
-* **Direct Signal Tap `.txt` Ingestion**: Parses raw exported tables from Intel Signal Tap II.
-* **Interactive Navigation**: Smooth dynamic pan and zoom across millions of hardware samples.
-* **Integrated FFT Spectrum Analyzer**: One-click Fast Fourier Transform showing frequency components, harmonic peaks, and notch filter rejection depth in dB.
-
-```bash
-# Run waveform viewer on Signal Tap hardware capture:
-python3 Design/python_scripts/plot_interactive_waves.py FPGA_ILA/stp3_auto_signaltap_0.txt
-```
-
----
-
-## Repository Structure
-
-```text
-.
-├── .github/
-│   └── workflows/
-│       └── ci.yml               # Automated RTL linting & simulation CI pipeline
-├── demo/                        # Hardware demo video recordings and board photos
-│   └── README.md
-├── Design/
-│   ├── Makefile                 # Unified build & simulation automation
-│   ├── rtl/                     # Synthesizable SystemVerilog RTL modules
-│   │   ├── cic_filter.sv        # 4th-order CIC decimation filter
-│   │   ├── de10_top.sv          # DE10-Standard FPGA top wrapper with Signal Tap probes
-│   │   ├── de10_top2.sv         # Dual-tone top-level integration wrapper
-│   │   ├── dfe_stimulus_dds.sv  # Dual-tone DDS signal generator
-│   │   ├── dfe_top.sv           # DFE multi-rate core pipeline
-│   │   ├── notch_filter.sv      # 2nd-order IIR notch filter
-│   │   ├── polyphase_filter.sv  # Polyphase sub-filter implementation
-│   │   ├── polyphase_resampler.sv # L=2, M=3 rational resampler
-│   │   └── coeffs/              # Polyphase filter coefficient memory files (.mem)
-│   ├── sim/                     # Cycle-accurate SystemVerilog testbenches
-│   │   ├── tb_de10_top.sv       # Top-level hardware emulation testbench
-│   │   └── tb_dfe_top.sv        # DFE core validation testbench
-│   ├── python_scripts/          # Analysis and visualization scripts
-│   │   ├── plot_dfe.py          # Stage-by-stage DFE filter verification plot
-│   │   ├── plot_de10_top.py     # Top-level stimulus & output plotting
-│   │   └── plot_interactive_waves.py # Interactive Signal Tap waveform & FFT tool
-│   └── results/                 # Waveform plots and frequency response figures
-│       ├── dfe_analysis.png     # Full DFE pipeline time/freq domain analysis
-│       ├── notch_freq_domain.png # IIR notch filter magnitude response
-│       └── notch_time_domain.png # Transient interference suppression
-└── User Manuals/                # Target FPGA hardware user manuals
-```
-
----
-
-## Verification & Simulation Quickstart
-
-### Prerequisites
-- **Icarus Verilog** (`iverilog` $\ge 11.0$)
-- **Python 3** with `numpy`, `matplotlib`, `scipy`
-
-### Running Simulation via Makefile:
-```bash
-cd Design
-
-# 1. Compile and simulate full DFE core
-make compile
-make dfe
-
-# 2. Compile and simulate DE10-Standard top-level with DDS stimulus
-make compile_de10
-make de10
-
-# 3. Clean up simulation artifacts
-make clean
-```
-
----
-
-## Hardware Target Platforms
-
-| Specification | Terasic DE10-Standard | Digilent ZedBoard |
+| Stage | Design | File |
 |---|---|---|
-| **FPGA Device** | Intel Cyclone V SoC (`5CSXFC6D6F31C6`) | AMD Xilinx Zynq-7000 (`XC7Z020-CLG484-1`) |
-| **Logic Elements / Cells** | 110,000 LEs (41,500 ALMs) | 85,000 Logic Cells (53,200 LUTs) |
-| **Block RAM** | 5,570 Kbits (M10K blocks) | 4.9 Mbits (RAMB36 / RAMB18) |
-| **DSP Blocks** | 112 Multipliers (18x19) | 220 DSP48E1 slices |
-| **EDA Toolchain** | Intel Quartus Prime (Lite / Standard 22.1) | AMD Xilinx Vivado (2020.x - 2024.x) |
-| **Debug Technology** | Signal Tap II Logic Analyzer & ISSP | Vivado ILA & VIO Cores |
+| Resampler (×2/3) | Transposed polyphase FIR, 64 taps per phase, coefficients loaded from `.mem` files | [`polyphase_resampler.sv`](rtl/polyphase_resampler.sv), [`polyphase_filter.sv`](rtl/polyphase_filter.sv) |
+| Notch | 2nd-order IIR, Direct Form II transposed, Q2.14 coefficients, output saturation. The feedback loop is split over two clocks to meet timing | [`notch_filter.sv`](rtl/notch_filter.sv) |
+| Decimator | 5-stage CIC with no multipliers, 36-bit registers, ratio 1, 2, 4, 8 or 16 selectable at run time | [`cic_filter.sv`](rtl/cic_filter.sv) |
+| Test signal | 0.2, 1, 2.4 and 4 MHz tones plus noise at exactly 9 MSPS from a 50 MHz clock, controlled by the board switches | [`dfe_stimulus_dds.sv`](rtl/dfe_stimulus_dds.sv) |
 
----
+![Measured gain of the resampler and notch, and the CIC response for each decimation ratio](docs/images/filter_response.png)
 
-## Demonstration Videos
+## Results
 
-Hardware demonstration videos showing the DFE filter operating in real-time on the physical FPGA board are cataloged in the **[`demo/`](demo/)** directory.
+| Check | Result |
+|---|---|
+| RTL against a bit-exact Python model | Identical at every stage for 4 input signals × 5 decimation ratios |
+| Samples captured on the DE10-Standard | 1,418 of 1,418 identical to the model |
+| Samples captured on the ZedBoard | 1,426 of 1,426 identical to the model |
+| 2.4 MHz interferer | −62 dB after the notch |
+| 4 MHz tone, which would fold to 2 MHz | −57 dB after the resampler, −56 dB measured in the ZedBoard capture |
+| Passband up to 2 MHz | Flat within 0.1 dB before decimation |
 
----
+The capture counts add up the resampler, notch and output stages. Both captures were taken with the CIC in bypass and without the 2.4 MHz tone. The interferer and the decimation ratios on hardware are shown in the recordings.
 
-## Author & Acknowledgements
+Samples captured by the ILA on the ZedBoard:
 
-* **Hazem Yasser** — *Digital IC Design & FPGA Engineer* — [GitHub Profile](https://github.com/hazem-yasser)
-* Developed as part of the **ITI Intake 47 FPGA & Embedded Systems Program**.
+![Input and output of the DFE captured on the ZedBoard, with spectra](docs/images/zedboard_capture.png)
+
+| Build at 50 MHz | DE10-Standard | ZedBoard |
+|---|---|---|
+| Device | 5CSXFC6D6F31C6 | XC7Z020-CLG484-1 |
+| Tool | Quartus Prime Lite 24.1 | Vivado 2018.2 |
+| Logic | 1,500 ALMs (4%) | 3,795 LUTs (7%) |
+| Registers | 3,356 | 6,457 |
+| DSP blocks | 68 (61%) | 71 (32%) |
+| Block RAM | 54 M10K | 8.5 tiles |
+| Worst setup slack | +10.328 ns | +7.894 ns |
+| Worst hold slack | +0.101 ns | +0.051 ns |
+
+These numbers include the logic analyzer and the test signal generator. The DE10 slack is for the 50 MHz clock, worst of all four corners. The reports are in [`boards/de10_standard/reports`](boards/de10_standard/reports) and [`boards/zedboard/reports`](boards/zedboard/reports).
+
+## Run the checks
+
+You need Icarus Verilog, Verilator and Python 3.
+
+```bash
+make all       # everything CI runs, except the plots
+make test      # RTL against the bit-exact model, then the filter response
+make capture   # board captures against the same model
+make boards    # both board top levels, all decimation ratios
+make plots     # unit testbenches and their plots (needs numpy and matplotlib)
+```
+
+The model is in [`sim/dfe_model.py`](sim/dfe_model.py). It is plain integer Python and reproduces the truncation, wrapping and saturation of the RTL.
+
+## Run it on a board
+
+**DE10-Standard:** open [`boards/de10_standard/de10_top.qpf`](boards/de10_standard) in Quartus, compile, program the board, then open `stp3.stp` in Signal Tap.
+
+**ZedBoard:** create a Vivado project for the board and add `rtl/`, `rtl/coeffs/` and [`boards/zedboard/`](boards/zedboard). Generate a Clocking Wizard IP named `clk_wiz_0` with a 100 MHz input, a 50 MHz output, the `locked` port and no reset port. The constraints file already inserts the ILA.
+
+The source files were moved into this layout after the recorded builds. The filter code is the same, but the projects have not been recompiled from the new paths yet.
+
+| Switch | Effect |
+|---|---|
+| SW0, SW1, SW2, SW3 | Decimate by 2, 4, 8, 16. The highest switch wins, all off bypasses the CIC |
+| SW4 | Add the 2.4 MHz interferer |
+| SW5 | Replace the mix with a single 1 MHz tone |
+| SW6 | Add noise |
+
+### Waveform viewer
+
+[`tools/plot_interactive_waves.py`](tools/plot_interactive_waves.py) opens a Signal Tap text export, with pan, zoom and an FFT ([recording](media/waveform_viewer.mp4)).
+
+![Interactive viewer showing a Signal Tap export](media/waveform_viewer.gif)
+
+```bash
+python3 tools/plot_interactive_waves.py boards/de10_standard/capture/signaltap_1MHz_tone.txt
+```
+
+## Known limitations
+
+- The resampler output wraps instead of saturating. A constant full-scale input already overflows it slightly, so the input needs some headroom. The on-chip test signals stay below this.
+- The CIC droop is not corrected in hardware. At a ratio of 16 a 0.05 MHz tone loses 1.3 dB. The Python golden model includes a compensation filter that has not been written in RTL.
+- The resampler computes all taps in parallel, which explains the DSP count. Sharing multipliers across clocks would reduce it.
+
+## Repository
+
+| Folder | Contents |
+|---|---|
+| [`rtl/`](rtl) | Filter chain, test signal generator, coefficients |
+| [`boards/`](boards) | Top level, constraints, reports and captured samples for each board |
+| [`sim/`](sim) | Bit-exact model, regression checks, testbenches |
+| [`model/`](model) | Filter design and golden model notebooks, fixed-point coefficients |
+| [`tools/`](tools) | Waveform viewer and plotting scripts |
+| [`docs/`](docs) | [Project report](docs/DFE_project_report.pdf) (112 pages), [Signal Tap guide](docs/Signal_Tap_DFE_DE10_Standard.pdf) |
+
+The filter chain started as a 2025 team project, documented in the report. The report describes the first version, with a 226-tap resampler on a Nexys 4 DDR. The boards, logic analyzer work and bit-exact checks here came later.

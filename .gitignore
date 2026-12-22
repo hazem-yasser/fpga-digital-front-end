@@ -1,139 +1,38 @@
-# ==========================================
-# Remote Mounts & VM Management
-# ==========================================
-remote_eda/
-remote_eda*/
-EDAVM/
-EDAVM*/
-Quartus_files/
-FPGA_ILA/
-FPGA_ILA.zip
-FPGA_ILA_ready_to_go.zip
-*.zip
-
-# ==========================================
-# Simulation & Verification Artifacts
-# ==========================================
+# Simulation
+build/
 *.vcd
 *.vvp
-sim_*
-*_io.txt
-dfe_io.txt
-de10_top_io.txt
-*.wlf
-*.mpf
-*.cr.mti
-transcript
-work/
 
-# Generated Plots & Analysis Images
-*_analysis.png
-de10_top_analysis.png
-dfe_analysis.png
-
-# Scratch / Conversion Scripts
-convert_md_to_pdf.py
-generate_pdf_guide.py
-
-# ==========================================
-# Quartus & Intel FPGA Temporary Files
-# ==========================================
-**/db/
-**/incremental_db/
-**/output_files/
-**/simulation/
-**/hc_output/
-**/hps_isw_handoff/
-**/greybox_tmp/
-c5_pin_model_dump.txt
-serv_req_info.txt
-*.bak
-
-# Quartus generated reports and status files
-*.rpt
-*.chg
+# Quartus
+db/
+incremental_db/
+output_files/
 *.qws
-*.done
-*.summary
-*.smsg
-*.msg
-*.pin
-*.jdi
-*.flow.rpt
-*.map.rpt
-*.fit.rpt
-*.tan.rpt
-*.eda.rpt
 *.sof
 *.pof
-*.rbf
-*.stp.dump
+*.bak
 
-# ==========================================
-# Vivado & Xilinx Temporary Files
-# ==========================================
-*.log
-*.jou
-*.str
-*.backup.*
-vivado*.str
-vivado*.jou
-xelab*.log
-xsim*.log
-webtalk*.log
-webtalk*.jou
-
-# Vivado generated directories
+# Vivado
 .Xil/
 *.cache/
 *.hw/
 *.ip_user_files/
-*.sim/
 *.runs/
+*.sim/
 *.gen/
-
-# Implementation outputs & bitstreams
+*.jou
+*.log
 *.bit
-*.bin
-*.dcp
-*.sysdef
-*.xsa
 *.ltx
 
-# ==========================================
-# Python & Virtual Environments
-# ==========================================
+# Python, macOS and local folders
 __pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
-.venv/
-venv/
-env/
-
-# ==========================================
-# General OS & Editor Artifacts
-# ==========================================
+.ipynb_checkpoints/
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-*.swp
-*~
-.vscode/
-.idea/
-
-# ==========================================
-# Personal Notes & Scratchpad (Local Only)
-# ==========================================
-PlayGround/
-Playground/
-PlayGroud/
-before_refactor/
-before_refactor
-before_refcator/
-before_refcator
 .agents/
+PlayGround/
+before_refactor/
+before_refcator/
+EDAVM*/
+remote_eda*/
+FPGA_ILA/
