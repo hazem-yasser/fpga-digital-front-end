@@ -103,7 +103,7 @@ python3 tools/plot_interactive_waves.py boards/de10_standard/capture/signaltap_1
 
 ## Known limitations
 
-- The resampler output wraps instead of saturating. A constant full-scale input already overflows it slightly, so the input needs some headroom. The on-chip test signals stay below this.
+- The resampler output wraps instead of saturating. Its worst-case gain is 2.16, so any input below 46% of full scale is safe, and larger ones can overflow depending on the waveform. The on-chip test signals do not overflow it in any switch setting.
 - The CIC droop is not corrected in hardware. At a ratio of 16 a 0.05 MHz tone loses 1.3 dB. The Python golden model includes a compensation filter that has not been written in RTL.
 - The resampler computes all taps in parallel, which explains the DSP count. Sharing multipliers across clocks would reduce it.
 
